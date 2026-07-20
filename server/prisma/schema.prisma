@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CANDIDATE
+  ADMIN
+}
+
+model User {
+  id                   String    @id @default(uuid())
+  email                String    @unique
+  passwordHash         String
+  role                 UserRole  @default(CANDIDATE)
+  refreshTokenHash     String?   // hashed refresh token for rotation/revocation
+
+  isVerified           Boolean   @default(false)
+  lastLoginAt          DateTime?
+  failedLoginAttempts  Int       @default(0)
+  lockedUntil          DateTime?
+
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  sessions             InterviewSession[]
+  otps                 Otp[]
+  authAuditLogs        AuthAuditLog[]
+
+  @@map("users")
+}
+
+enum OtpPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model Otp {
+  id         String     @id @default(uuid())
+  userId     String
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  purpose    OtpPurpose
+  codeHash   String
+  expiresAt  DateTime
+  consumedAt DateTime?  // set once used, or once superseded by a newer OTP of the same purpose
+
+  createdAt  DateTime   @default(now())
+
+  @@index([userId, purpose])
+  @@map("otps")
+}
+
+enum AuthEventType {
+  REGISTER
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  LOGOUT
+  TOKEN_REFRESH
+  PASSWORD_CHANGED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET_SUCCEEDED
+  EMAIL_VERIFICATION_REQUESTED
+  EMAIL_VERIFIED
+  ACCOUNT_LOCKED
+}
+
+model AuthAuditLog {
+  id        String        @id @default(uuid())
+  userId    String?
+  user      User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  email     String?
+  eventType AuthEventType
+  ipAddress String?
+  userAgent String?
+  metadata  Json?
+
+  createdAt DateTime      @default(now())
+
+  @@index([userId])
+  @@index([eventType])
+  @@map("auth_audit_logs")
+}
+
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum InterviewType {
+  TECHNICAL
+  BEHAVIORAL
+  MIXED
+}
+
+model InterviewSession {
+  id                   String        @id @default(uuid())
+  userId               String
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  candidateName        String
+  role                 String
+  experience           String
+  difficulty           Difficulty
+  interviewType        InterviewType
+
+  currentQuestionIndex Int           @default(0)
+  isCompleted          Boolean       @default(false)
+
+  welcomeMessage       String?
+
+  createdAt            DateTime      @default(now())
+  completedAt          DateTime?
+
+  questions            Question[]
+  answers              Answer[]
+  evaluations          Evaluation[]
+  report               Report?
+
+  @@index([userId])
+  @@map("interview_sessions")
+}
+
+model Question {
+  id         String            @id @default(uuid())
+  sessionId  String
+  session    InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  index      Int
+  text       String
+  difficulty String            // per-question progression label (Easy, Easy-Medium, Medium, ...), not user-selectable
+
+  answer     Answer?
+  evaluation Evaluation?
+
+  createdAt  DateTime          @default(now())
+
+  @@unique([sessionId, index])
+  @@map("questions")
+}
+
+model Answer {
+  id         String   @id @default(uuid())
+  sessionId  String
+  session    InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  questionId String   @unique
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  text       String
+  answeredAt DateTime @default(now())
+
+  @@map("answers")
+}
+
+model Evaluation {
+  id             String   @id @default(uuid())
+  sessionId      String
+  session        InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  questionId     String   @unique
+  question       Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  score          Int
+  technical      Int
+  communication  Int
+  confidence     Int
+  problemSolving Int
+  feedback       String
+  strengths      String[]
+  weaknesses     String[]
+
+  createdAt      DateTime @default(now())
+
+  @@map("evaluations")
+}
+
+model Report {
+  id                   String   @id @default(uuid())
+  sessionId            String   @unique
+  session              InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  overallScore         Int
+  technical            Int
+  communication        Int
+  confidence           Int
+  problemSolving       Int
+  strengths            String[]
+  weaknesses           String[]
+  summary              String
+  learningTopics       String[]
+  hiringRecommendation String
+
+  createdAt            DateTime @default(now())
+
+  @@map("reports")
+}
